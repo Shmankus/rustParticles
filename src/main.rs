@@ -44,6 +44,8 @@ struct Particle {
     color: [u8; 4],
 }
 
+
+
 fn main() -> Result<(), Error> {
     let mut rng = rand::rng();
     let mut mouse_pos = (0.0_f32, 0.0_f32);
@@ -190,6 +192,7 @@ fn main() -> Result<(), Error> {
                     let draw_duration = start_draw_time.elapsed();
 
                     print!("\r Physics Time: {} | Draw Time: {}" , physics_duration.as_millis(), draw_duration.as_millis());
+                    print!(" | Mouse Coords: {:?} " , mouse_pos);
                     io::stdout().flush().unwrap();
 
                     if let Err(err) = pixels.render() {
