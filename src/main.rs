@@ -4,6 +4,7 @@
 use error_iter::ErrorIter as _;
 use log::error;
 use pixels::{Error, Pixels, SurfaceTexture};
+use rand::RngExt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::dpi::LogicalSize;
@@ -12,7 +13,7 @@ use winit::event_loop::EventLoop;
 use winit::keyboard::KeyCode;
 use winit::window::Window;
 use winit_input_helper::WinitInputHelper;
-
+use std::io::{self, Write};
 const WIDTH: u32 = 1200;
 const HEIGHT: u32 = 800;
 
@@ -44,6 +45,7 @@ struct Particle {
 }
 
 fn main() -> Result<(), Error> {
+    let mut rng = rand::rng();
     let mut mouse_pos = (0.0_f32, 0.0_f32);
     env_logger::init();
     let event_loop = EventLoop::new().unwrap();
@@ -70,47 +72,47 @@ fn main() -> Result<(), Error> {
     };
     let mut world = World::new();
 
-    // let mut particles: Vec<Particle> = (0..2)
-    //     .map(|i| {
-    //         let size = 5;
-    //         Particle {
-    //             size,
-    //             x: 1.0 + (i as f64 * size as f64),
-    //             y: 400.0 + (i as f64 * size as f64),
-    //             vel_x: -150.0,
-    //             vel_y: -100.0,
-    //             bounciness: 0.70,
-    //             max_velocity: 1000.0,
-    //             mass: 1.0,
-    //  color: [0x44, 0x00, 0x00, 0xff],
-    //         }
-    //     })
-    //     .collect();
+    let mut particles: Vec<Particle> = (0..4000)
+        .map(|i| {
+            let size = 3;
+            Particle {
+                size,
+                x: rng.random_range(0.0..=world.window_width as f64),
+                y: rng.random_range(0.0..=world.window_height as f64),
+                vel_x: rng.random_range(-150.0..=150.0),
+                vel_y: rng.random_range(-150.0..=150.0),
+                bounciness: 0.05,
+                max_velocity: 1000.0,
+                mass: 0.25,
+                color: [0x44, 0x00, 0x00, 0xff],
+            }
+        })
+        .collect();
 
-    let size = 50;
-    let mut particles: Vec<Particle> = Vec::new();
-    particles.push(Particle {
-        size,
-        x: 500.0,
-        y: 400.0,
-        vel_x: 25.0,
-        vel_y: 0.0,
-        bounciness: 0.70,
-        max_velocity: 1000.0,
-        mass: 10.0,
-        color: [0x44, 0x00, 0x00, 0xff],
-    });
-    particles.push(Particle {
-        size,
-        x: 1000.0,
-        y: 400.0,
-        vel_x: -25.0,
-        vel_y: 0.0,
-        bounciness: 0.70,
-        max_velocity: 1000.0,
-        mass: 1.0,
-        color: [0x00, 0x00, 0x44, 0xff],
-    });
+    // let size = 50;
+    // let mut particles: Vec<Particle> = Vec::new();
+    // particles.push(Particle {
+    //     size,
+    //     x: 500.0,
+    //     y: 400.0,
+    //     vel_x: 25.0,
+    //     vel_y: 0.0,
+    //     bounciness: 0.70,
+    //     max_velocity: 1000.0,
+    //     mass: 10.0,
+    //     color: [0x44, 0x00, 0x00, 0xff],
+    // });
+    // particles.push(Particle {
+    //     size,
+    //     x: 1000.0,
+    //     y: 400.0,
+    //     vel_x: -25.0,
+    //     vel_y: 0.0,
+    //     bounciness: 0.70,
+    //     max_velocity: 1000.0,
+    //     mass: 1.0,
+    //     color: [0x00, 0x00, 0x44, 0xff],
+    // });
 
     // particles.push(Particle {
     //     size,
@@ -173,15 +175,22 @@ fn main() -> Result<(), Error> {
                     // Run as many fixed-size physics steps as fit in the elapsed time.
                     // Fast frame rate -> 0 or 1 steps per frame; slow frame rate -> several.
                     // Either way the simulation advances at the same real-time speed.
+
+                    let start_physics_time = Instant::now();
                     while accumulator >= PHYSICS_DT {
                         world.particle_to_world_physics(&mut particles, PHYSICS_DT.as_secs_f64());
-
                         world.particle_to_particle_physics(&mut particles);
 
                         accumulator -= PHYSICS_DT;
                     }
+                    let physics_duration = start_physics_time.elapsed();
 
+                    let start_draw_time = Instant::now();
                     world.draw(pixels.frame_mut(), &particles);
+                    let draw_duration = start_draw_time.elapsed();
+
+                    print!("\r Physics Time: {} | Draw Time: {}" , physics_duration.as_millis(), draw_duration.as_millis());
+                    io::stdout().flush().unwrap();
 
                     if let Err(err) = pixels.render() {
                         log_error("pixels.render", err);
@@ -219,95 +228,93 @@ impl World {
 
     fn particle_to_world_physics(&mut self, particles: &mut [Particle], dt: f64) {
         for p in particles.iter_mut() {
-            if p.x <= 0.0 {
-                p.x = 0.0 + p.size as f64;
-                if p.vel_x < -1.0 {
-                    p.vel_x =
-                        (p.vel_x * p.bounciness * -1.0).clamp(-p.max_velocity, p.max_velocity);
-                } else {
-                    p.vel_x = 0.0;
-                }
-            }
-            if p.x + p.size as f64 >= self.window_width as f64 {
-                p.x = self.window_width as f64 - p.size as f64;
-                if p.vel_x > 1.0 {
-                    p.vel_x =
-                        (p.vel_x * p.bounciness * -1.0).clamp(-p.max_velocity, p.max_velocity);
-                } else {
-                    p.vel_x = 0.0;
-                }
-            }
-            if p.y <= 0.0 {
-                p.y = 0.0 + p.size as f64;
-                if p.vel_y < -1.0 {
-                    p.vel_y =
-                        (p.vel_y * p.bounciness * -1.0).clamp(-p.max_velocity, p.max_velocity);
-                } else {
-                    p.vel_y = 0.0;
-                }
-            }
-            if p.y + p.size as f64 >= self.window_height as f64 {
-                p.y = self.window_height as f64 - p.size as f64;
-                if p.vel_y > 1.0 {
-                    p.vel_y =
-                        (p.vel_y * p.bounciness * -1.0).clamp(-p.max_velocity, p.max_velocity);
-                } else {
-                    p.vel_y = 0.0;
-                }
-            }
-
+            // Apply gravity and velocity first
+            p.vel_y += self.gravity * dt;
             p.x += p.vel_x * dt;
             p.y += p.vel_y * dt;
-            p.vel_y += self.gravity * dt;
+
+            // Left Wall
+            if p.x < 0.0 {
+                p.x = 0.0;
+                if p.vel_x < 0.0 {
+                    p.vel_x = -(p.vel_x * p.bounciness);
+                }
+            }
+            // Right Wall
+            if p.x + p.size as f64 > self.window_width as f64 {
+                p.x = self.window_width as f64 - p.size as f64;
+                if p.vel_x > 0.0 {
+                    p.vel_x = -(p.vel_x * p.bounciness);
+                }
+            }
+            // Top Wall
+            if p.y < 0.0 {
+                p.y = 0.0;
+                if p.vel_y < 0.0 {
+                    p.vel_y = -(p.vel_y * p.bounciness);
+                }
+            }
+            // Bottom Wall
+            if p.y + p.size as f64 > self.window_height as f64 {
+                p.y = self.window_height as f64 - p.size as f64;
+                if p.vel_y > 0.0 {
+                    p.vel_y = -(p.vel_y * p.bounciness);
+                }
+            }
         }
     }
 
-    fn is_particle_collision_x(p1: &Particle, p2: &Particle) -> bool {
-        let x_det = p1.x >= p2.x - p2.size as f64 && p1.x <= p2.x + p2.size as f64;
-        if x_det {
-            return true;
+    /// How far two boxes overlap on each axis, or None if they aren't touching.
+    fn overlap(a: &Particle, b: &Particle) -> Option<(f64, f64)> {
+        let ox = (a.x + a.size as f64).min(b.x + b.size as f64) - a.x.max(b.x);
+        let oy = (a.y + a.size as f64).min(b.y + b.size as f64) - a.y.max(b.y);
+        if ox > 0.0 && oy > 0.0 {
+            Some((ox, oy))
+        } else {
+            None
         }
-        return false;
     }
-    fn is_particle_collision_y(p1: &Particle, p2: &Particle) -> bool {
-        let y_det = p1.y >= p2.y - p2.size as f64 && p1.y <= p2.y + p2.size as f64;
-        if y_det {
-            return true;
-        }
-        return false;
+
+    /// 1D collision with restitution `e`. Same math as your formula, written with one shared `e`.
+    fn bounce(va: f64, vb: f64, ma: f64, mb: f64, e: f64) -> (f64, f64) {
+        let total = ma + mb;
+        let p = ma * va + mb * vb; // total momentum
+        return (
+            (p + mb * e * (vb - va)) / total,
+            (p + ma * e * (va - vb)) / total,
+        );
     }
 
     fn particle_to_particle_physics(&mut self, particles: &mut [Particle]) {
-        let len = particles.len();
-        for i in 0..len {
-            // Splits into `left` (0..=i) and `right` (i+1..len)
+        for i in 0..particles.len() {
             let (left, right) = particles.split_at_mut(i + 1);
-            let part_a = &mut left[i];
+            let a = &mut left[i];
 
-            for part_b in right.iter_mut() {
-                if Self::is_particle_collision_x(part_a, part_b) {
-                    let part_a_vel_inial = part_a.vel_x;
-                    let part_b_vel_inial = part_b.vel_x;
+            for b in right.iter_mut() {
+                let Some((ox, oy)) = Self::overlap(a, b) else {
+                    continue;
+                };
 
-                    part_a.vel_x = (((part_a.mass - (part_b.bounciness * part_b.mass))
-                        / (part_a.mass + part_b.mass))
-                        * part_a_vel_inial)
-                        + (((1.0 + part_b.bounciness) * part_b.mass) / (part_a.mass + part_b.mass)
-                            * part_b_vel_inial);
+                let e = a.bounciness.min(b.bounciness);
+                let total = a.mass + b.mass;
 
-                    part_b.vel_x = ((((1.0 + part_a.bounciness) * part_a.mass)
-                        / (part_a.mass + part_b.mass))
-                        * part_a_vel_inial)
-                        + (((part_b.mass - (part_a.bounciness * part_a.mass))
-                            / (part_a.mass + part_b.mass))
-                            * part_b_vel_inial);
-
-                    // part_a.vel_x = part_a.vel_x * -1.0;
-                    // part_b.vel_x = part_b.vel_x * -1.0;
-                }
-                if Self::is_particle_collision_y(part_a, part_b) {
-                    part_a.vel_y = part_a.vel_y * -1.0;
-                    part_b.vel_y = part_b.vel_y * -1.0;
+                // Resolve along the axis with the smaller overlap (that's the side they hit on)
+                if ox < oy {
+                    let dir = if a.x < b.x { -1.0 } else { 1.0 }; // which way `a` gets pushed
+                    // Push them apart so they don't overlap next step (heavier one moves less)
+                    a.x += dir * ox * (b.mass / total);
+                    b.x -= dir * ox * (a.mass / total);
+                    // Only bounce if they're moving toward each other
+                    if (b.vel_x - a.vel_x) * dir > 0.0 {
+                        (a.vel_x, b.vel_x) = Self::bounce(a.vel_x, b.vel_x, a.mass, b.mass, e);
+                    }
+                } else {
+                    let dir = if a.y < b.y { -1.0 } else { 1.0 };
+                    a.y += dir * oy * (b.mass / total);
+                    b.y -= dir * oy * (a.mass / total);
+                    if (b.vel_y - a.vel_y) * dir > 0.0 {
+                        (a.vel_y, b.vel_y) = Self::bounce(a.vel_y, b.vel_y, a.mass, b.mass, e);
+                    }
                 }
             }
         }
