@@ -1,6 +1,6 @@
 use crate::particle::Particle;
-const WIDTH: u64 = 2000;
-const HEIGHT: u64 = 1600;
+const WIDTH: u64 = 1500;
+const HEIGHT: u64 = 1000;
 
 pub struct World {
     pub window_width: u64,
