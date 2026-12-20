@@ -5,6 +5,7 @@ use error_iter::ErrorIter as _;
 use log::error;
 use pixels::{Error, Pixels, SurfaceTexture};
 use rand::RngExt;
+use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::dpi::LogicalSize;
@@ -17,7 +18,7 @@ use winit_input_helper::WinitInputHelper;
 mod grid;
 use grid::Grid;
 mod particle;
-use particle::{Particle, collide, pair_mut};
+use particle::{collide, pair_mut, Particle};
 mod world;
 use world::World;
 
@@ -32,13 +33,13 @@ const NUM_PARTICLES: u64 = 100000;
 const PARTICLE_SIZE: i16 = 3;
 /// Grid cell size. Must be at least the largest interaction distance, which
 /// for box collisions is the largest particle size. Bigger = more checks.
-const GRID_SIZE: f64 = PARTICLE_SIZE as f64 + 1.0;
+const COLLISION_GRID_SIZE: f64 = PARTICLE_SIZE as f64 + 1.0;
 
 fn main() -> Result<(), Error> {
     let mut rng = rand::rng();
 
     let world = World::new();
-    let mut grid = Grid::new(GRID_SIZE, world.window_width, world.window_height);
+    let mut grid = Grid::new(COLLISION_GRID_SIZE, world.window_width, world.window_height);
 
     // spawning random particles
     let mut particles: Vec<Particle> = Vec::with_capacity(NUM_PARTICLES as usize);
@@ -52,9 +53,11 @@ fn main() -> Result<(), Error> {
             y: rng.random_range(0.0..=max_y),
             vel_x: rng.random_range(-150.0..=150.0),
             vel_y: rng.random_range(-150.0..=150.0),
-            bounciness: 1.0,
+            // vel_x: 0.0,
+            // vel_y: 0.0,
+            bounciness: 0.70,
             max_velocity: 1000.0,
-            mass: 0.25,
+            mass: 100.0,
             color: [0x44, 0x00, 0x00, 0xff],
         };
         particles.push(p);
@@ -122,21 +125,46 @@ fn main() -> Result<(), Error> {
                     accumulator += (now - last_frame).min(MAX_FRAME_TIME);
                     last_frame = now;
 
+                    let mut world_physics_time = Duration::ZERO;
+                    let mut particle_physics_time = Duration::ZERO;
+                    let mut physics_steps = 0u32;
+
                     while accumulator >= PHYSICS_DT {
                         let dt = PHYSICS_DT.as_secs_f64();
+                        let start = Instant::now();
                         for p in &mut particles {
                             p.update(dt, world.gravity, world.window_width, world.window_height);
                         }
+                        world_physics_time += start.elapsed();
 
+                        let start = Instant::now();
                         grid.rebuild(&particles);
                         grid.for_each_pair(|i, j| {
                             let (a, b) = pair_mut(&mut particles, i, j);
                             collide(a, b);
                         });
+                        particle_physics_time += start.elapsed();
 
                         accumulator -= PHYSICS_DT;
                     }
+
+                    let start_draw_time = Instant::now();
                     world.draw(pixels.frame_mut(), &particles);
+                    let draw_duration = start_draw_time.elapsed();
+
+                    let mut out = io::stdout().lock();
+                    write!(
+                        out,
+                        "\r\x1b[2KSteps: {} | World: {:.2}ms | P2P: {:.2}ms | \
+                        Draw: {:.2}ms | Mouse: {:?}",
+                        physics_steps,
+                        world_physics_time.as_secs_f64() * 1000.0,
+                        particle_physics_time.as_secs_f64() * 1000.0,
+                        draw_duration.as_secs_f64() * 1000.0,
+                        mouse_pos
+                    )
+                    .ok();
+                    let _ = out.flush();
 
                     if let Err(err) = pixels.render() {
                         log_error("pixels.render", err);

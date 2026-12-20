@@ -86,7 +86,7 @@ pub fn collide(a: &mut Particle, b: &mut Particle) {
     // Resolve along the axis with the smaller overlap (that's the side they hit on)
     if ox < oy {
         let dir = if a.x < b.x { -1.0 } else { 1.0 }; // which way `a` gets pushed
-        // Push them apart so they don't overlap next step (heavier one moves less)
+                                                      // Push them apart so they don't overlap next step (heavier one moves less)
         a.x += dir * ox * (b.mass / total);
         b.x -= dir * ox * (a.mass / total);
         // Only bounce if they're moving toward each other
@@ -103,10 +103,15 @@ pub fn collide(a: &mut Particle, b: &mut Particle) {
     }
 }
 
-/// Mutable references to two different particles at once (requires `i < j`).
+/// Mutable references to two different particles at once (`i != j`, either order).
 pub fn pair_mut(particles: &mut [Particle], i: usize, j: usize) -> (&mut Particle, &mut Particle) {
-    let (left, right) = particles.split_at_mut(j);
-    (&mut left[i], &mut right[0])
+    if i < j {
+        let (left, right) = particles.split_at_mut(j);
+        (&mut left[i], &mut right[0])
+    } else {
+        let (left, right) = particles.split_at_mut(i);
+        (&mut right[0], &mut left[j])
+    }
 }
 
 // fn particle_to_mouse_physics(
