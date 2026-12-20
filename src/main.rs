@@ -5,6 +5,7 @@ use error_iter::ErrorIter as _;
 use log::error;
 use pixels::{Error, Pixels, SurfaceTexture};
 use rand::RngExt;
+use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::dpi::LogicalSize;
@@ -13,9 +14,8 @@ use winit::event_loop::EventLoop;
 use winit::keyboard::KeyCode;
 use winit::window::Window;
 use winit_input_helper::WinitInputHelper;
-use std::io::{self, Write};
-const WIDTH: u32 = 1200;
-const HEIGHT: u32 = 800;
+const WIDTH: u64 = 1000;
+const HEIGHT: u64 = 800;
 
 /// How much simulated time one physics step covers (60 steps per second).
 const PHYSICS_DT: Duration = Duration::from_micros(16_667);
@@ -23,16 +23,21 @@ const PHYSICS_DT: Duration = Duration::from_micros(16_667);
 /// (e.g. dragging the window) from triggering hundreds of physics steps at once.
 const MAX_FRAME_TIME: Duration = Duration::from_millis(250);
 /// Representation of the application state. In this example, a box will bounce around the screen.
+
+const MAX_PARTICLE_CHECK_DISTANCE: u64 = 100;
+const NUM_PARTICLES: u64 = 5000;
+const GRID_SIZE: u64 = MAX_PARTICLE_CHECK_DISTANCE;
+
 struct World {
-    window_width: u32,
-    window_height: u32,
+    window_width: u64,
+    window_height: u64,
     gravity: f64, // m/s^2
     air_density: f64,
 }
 
 #[derive(Clone, PartialEq)]
 struct Particle {
-    x: f64, // position in pixels (f64 so sub-pixel movement accumulates)
+    x: f64,
     y: f64,
     vel_x: f64,
     vel_y: f64,
@@ -44,7 +49,37 @@ struct Particle {
     color: [u8; 4],
 }
 
+// impl Particle {
+//     pub fn new(
+//         x: u64,
+//         y: u64,
+//         vel_x: f64,
+//         vel_y: f64,
+//         size: u64,
+//         bounciness: f64,
+//         max_velocity: f64,
+//         mass: f64,
+//         color: [u8; 4],
+//     ) -> Self {
+//         Self {
+//             x,
+//             y,
+//             vel_x,
+//             vel_y,
+//             size,
+//             bounciness,
+//             max_velocity,
+//             mass,
+//             color,
+//         }
+//     }
 
+//     fn update(&mut self) {
+//         self.x += self.vel_x as u64;
+//         self.y += self.vel_y as u64;
+
+//     }
+// }
 
 fn main() -> Result<(), Error> {
     let mut rng = rand::rng();
@@ -70,74 +105,54 @@ fn main() -> Result<(), Error> {
     let mut pixels = {
         let window_size = window.inner_size();
         let surface_texture = SurfaceTexture::new(window_size.width, window_size.height, &window);
-        Pixels::new(WIDTH, HEIGHT, surface_texture)?
+        Pixels::new(WIDTH as u32, HEIGHT as u32, surface_texture)?
     };
     let mut world = World::new();
 
-    let mut particles: Vec<Particle> = (0..4000)
-        .map(|i| {
-            let size = 3;
-            Particle {
-                size,
-                x: rng.random_range(0.0..=world.window_width as f64),
-                y: rng.random_range(0.0..=world.window_height as f64),
-                vel_x: rng.random_range(-150.0..=150.0),
-                vel_y: rng.random_range(-150.0..=150.0),
-                bounciness: 0.05,
-                max_velocity: 1000.0,
-                mass: 0.25,
-                color: [0x44, 0x00, 0x00, 0xff],
-            }
-        })
-        .collect();
+    // let mut particles: Vec<Particle> = (0..4000)
+    //     .map(|i| {
+    //         let size = 3;
+    //         Particle {
+    //             size,
+    //             x: rng.random_range(0.0..=world.window_width as f64),
+    //             y: rng.random_range(0.0..=world.window_height as f64),
+    //             vel_x: rng.random_range(-150.0..=150.0),
+    //             vel_y: rng.random_range(-150.0..=150.0),
+    //             bounciness: 0.05,
+    //             max_velocity: 1000.0,
+    //             mass: 0.25,
+    //             color: [0x44, 0x00, 0x00, 0xff],
+    //         }
+    //     })
+    //     .collect();
 
-    // let size = 50;
-    // let mut particles: Vec<Particle> = Vec::new();
-    // particles.push(Particle {
-    //     size,
-    //     x: 500.0,
-    //     y: 400.0,
-    //     vel_x: 25.0,
-    //     vel_y: 0.0,
-    //     bounciness: 0.70,
-    //     max_velocity: 1000.0,
-    //     mass: 10.0,
-    //     color: [0x44, 0x00, 0x00, 0xff],
-    // });
-    // particles.push(Particle {
-    //     size,
-    //     x: 1000.0,
-    //     y: 400.0,
-    //     vel_x: -25.0,
-    //     vel_y: 0.0,
-    //     bounciness: 0.70,
-    //     max_velocity: 1000.0,
-    //     mass: 1.0,
-    //     color: [0x00, 0x00, 0x44, 0xff],
-    // });
+    let GRID_WIDTH: u64 = world.window_width / GRID_SIZE;
+    let GRID_HEIGHT: u64 = world.window_height / GRID_SIZE;
 
-    // particles.push(Particle {
-    //     size,
-    //     x: 500.0,
-    //     y: 200.0,
-    //     vel_x: 0.0,
-    //     vel_y: 15.0,
-    //     bounciness: 0.70,
-    //     max_velocity: 1000.0,
-    //     mass: 1.0,
-    //     color: [0x44, 0x00, 0x00, 0xff],
-    // });
-    // particles.push(Particle {
-    //     size,
-    //     x: 500.0,
-    //     y: 400.0,
-    //     vel_x: 0.0,
-    //     vel_y: -15.0,
-    //     bounciness: 0.70,
-    //     max_velocity: 1000.0,
-    //     mass: 1.0,
-    //     color: [0x00, 0x00, 0x44, 0xff],
-    // });
+    let mut particles: Vec<Vec<Vec<Particle>>> =
+        vec![vec![Vec::new(); GRID_WIDTH as usize]; GRID_HEIGHT as usize];
+
+    let size = 3;
+    let max_x = world.window_width.saturating_sub(1) as f64;
+    let max_y = world.window_height.saturating_sub(1) as f64;
+
+    for _ in 0..NUM_PARTICLES {
+        let p = Particle {
+            size,
+            x: rng.random_range(0.0..=max_x),
+            y: rng.random_range(0.0..=max_y),
+            vel_x: rng.random_range(-150.0..=150.0),
+            vel_y: rng.random_range(-150.0..=150.0),
+            bounciness: 0.05,
+            max_velocity: 1000.0,
+            mass: 0.25,
+            color: [0x44, 0x00, 0x00, 0xff],
+        };
+
+        let row = ((p.y / GRID_SIZE as f64) as usize).min(particles.len().saturating_sub(1));
+        let col = ((p.x / GRID_SIZE as f64) as usize).min(particles[row].len().saturating_sub(1));
+        particles[row][col].push(p);
+    }
 
     // Fixed-timestep bookkeeping: real time that has passed but hasn't been simulated yet.
     let mut last_frame = Instant::now();
@@ -178,21 +193,45 @@ fn main() -> Result<(), Error> {
                     // Fast frame rate -> 0 or 1 steps per frame; slow frame rate -> several.
                     // Either way the simulation advances at the same real-time speed.
 
-                    let start_physics_time = Instant::now();
-                    while accumulator >= PHYSICS_DT {
-                        world.particle_to_world_physics(&mut particles, PHYSICS_DT.as_secs_f64());
-                        world.particle_to_particle_physics(&mut particles);
+                    let mut world_physics_time = Duration::ZERO;
+                    let mut particle_physics_time = Duration::ZERO;
+                    let mut physics_steps = 0u32;
 
+                    while accumulator >= PHYSICS_DT {
+                        let start = Instant::now();
+                        world.particle_to_world_physics(
+                            &mut particles,
+                            PHYSICS_DT.as_secs_f64(),
+                            &GRID_HEIGHT,
+                            &GRID_WIDTH,
+                        );
+                        world_physics_time += start.elapsed();
+
+                        let start = Instant::now();
+                        // world.particle_to_particle_physics(
+                        //     &mut particles,
+                        //     &GRID_HEIGHT,
+                        //     &GRID_WIDTH,
+                        // );
+                        particle_physics_time += start.elapsed();
+
+                        physics_steps += 1;
                         accumulator -= PHYSICS_DT;
                     }
-                    let physics_duration = start_physics_time.elapsed();
 
                     let start_draw_time = Instant::now();
-                    world.draw(pixels.frame_mut(), &particles);
+                    world.draw(pixels.frame_mut(), &particles, &GRID_HEIGHT, &GRID_WIDTH);
                     let draw_duration = start_draw_time.elapsed();
 
-                    print!("\r Physics Time: {} | Draw Time: {}" , physics_duration.as_millis(), draw_duration.as_millis());
-                    print!(" | Mouse Coords: {:?} " , mouse_pos);
+                    print!(
+                        "\rSteps: {} | World: {:.2}ms | P2P: {:.2}ms | \
+                         Draw: {:.2}ms | Mouse: {:?}          ",
+                        physics_steps,
+                        world_physics_time.as_secs_f64() * 1000.0,
+                        particle_physics_time.as_secs_f64() * 1000.0,
+                        draw_duration.as_secs_f64() * 1000.0,
+                        mouse_pos
+                    );
                     io::stdout().flush().unwrap();
 
                     if let Err(err) = pixels.render() {
@@ -229,50 +268,66 @@ impl World {
         }
     }
 
-    fn particle_to_world_physics(&mut self, particles: &mut [Particle], dt: f64) {
-        for p in particles.iter_mut() {
-            // Apply gravity and velocity first
-            p.vel_y += self.gravity * dt;
-            p.x += p.vel_x * dt;
-            p.y += p.vel_y * dt;
+    fn particle_to_world_physics(
+        &mut self,
+        particles: &mut Vec<Vec<Vec<Particle>>>,
+        dt: f64,
+        GRID_HEIGHT: &u64,
+        GRID_WIDTH: &u64,
+    ) {
+        for r in 0..*GRID_HEIGHT as usize {
+            for c in 0..*GRID_WIDTH as usize {
+                for p in particles[r][c].iter_mut() {
+                    // Apply gravity and velocity first
+                    p.vel_y += self.gravity * dt;
+                    p.x += p.vel_x * dt;
+                    p.y += p.vel_y * dt;
 
-            // Left Wall
-            if p.x < 0.0 {
-                p.x = 0.0;
-                if p.vel_x < 0.0 {
-                    p.vel_x = -(p.vel_x * p.bounciness);
-                }
-            }
-            // Right Wall
-            if p.x + p.size as f64 > self.window_width as f64 {
-                p.x = self.window_width as f64 - p.size as f64;
-                if p.vel_x > 0.0 {
-                    p.vel_x = -(p.vel_x * p.bounciness);
-                }
-            }
-            // Top Wall
-            if p.y < 0.0 {
-                p.y = 0.0;
-                if p.vel_y < 0.0 {
-                    p.vel_y = -(p.vel_y * p.bounciness);
-                }
-            }
-            // Bottom Wall
-            if p.y + p.size as f64 > self.window_height as f64 {
-                p.y = self.window_height as f64 - p.size as f64;
-                if p.vel_y > 0.0 {
-                    p.vel_y = -(p.vel_y * p.bounciness);
+                    // Left Wall
+                    if p.x < 0.0 {
+                        p.x = 0.0;
+                        if p.vel_x < 0.0 {
+                            p.vel_x = -(p.vel_x * p.bounciness);
+                        }
+                    }
+                    // Right Wall
+                    if p.x + p.size as f64 > self.window_width as f64 {
+                        p.x = self.window_width as f64 - p.size as f64;
+                        if p.vel_x > 0.0 {
+                            p.vel_x = -(p.vel_x * p.bounciness);
+                        }
+                    }
+                    // Top Wall
+                    if p.y < 0.0 {
+                        p.y = 0.0;
+                        if p.vel_y < 0.0 {
+                            p.vel_y = -(p.vel_y * p.bounciness);
+                        }
+                    }
+                    // Bottom Wall
+                    if p.y + p.size as f64 > self.window_height as f64 {
+                        p.y = self.window_height as f64 - p.size as f64;
+                        if p.vel_y > 0.0 {
+                            p.vel_y = -(p.vel_y * p.bounciness);
+                        }
+                    }
                 }
             }
         }
     }
 
     /// How far two boxes overlap on each axis, or None if they aren't touching.
-    fn overlap(a: &Particle, b: &Particle) -> Option<(f64, f64)> {
-        let ox = (a.x + a.size as f64).min(b.x + b.size as f64) - a.x.max(b.x);
-        let oy = (a.y + a.size as f64).min(b.y + b.size as f64) - a.y.max(b.y);
+    fn overlap(a: &Particle, b: &Particle) -> Option<(u64, u64)> {
+        let min_x = a.x.max(b.x);
+        let max_x = (a.x + a.size as f64).min(b.x + b.size as f64);
+        let ox = max_x - min_x;
+
+        let min_y = a.y.max(b.y);
+        let max_y = (a.y + a.size as f64).min(b.y + b.size as f64);
+        let oy = max_y - min_y;
+
         if ox > 0.0 && oy > 0.0 {
-            Some((ox, oy))
+            Some((ox as u64, oy as u64))
         } else {
             None
         }
@@ -288,35 +343,50 @@ impl World {
         );
     }
 
-    fn particle_to_particle_physics(&mut self, particles: &mut [Particle]) {
-        for i in 0..particles.len() {
-            let (left, right) = particles.split_at_mut(i + 1);
-            let a = &mut left[i];
+    fn particle_to_particle_physics(
+        &mut self,
+        particles: &mut Vec<Vec<Vec<Particle>>>,
+        GRID_HEIGHT: &u64,
+        GRID_WIDTH: &u64,
+    ) {
 
-            for b in right.iter_mut() {
-                let Some((ox, oy)) = Self::overlap(a, b) else {
-                    continue;
-                };
 
-                let e = a.bounciness.min(b.bounciness);
-                let total = a.mass + b.mass;
+        const range: u64 = 1;
 
-                // Resolve along the axis with the smaller overlap (that's the side they hit on)
-                if ox < oy {
-                    let dir = if a.x < b.x { -1.0 } else { 1.0 }; // which way `a` gets pushed
-                    // Push them apart so they don't overlap next step (heavier one moves less)
-                    a.x += dir * ox * (b.mass / total);
-                    b.x -= dir * ox * (a.mass / total);
-                    // Only bounce if they're moving toward each other
-                    if (b.vel_x - a.vel_x) * dir > 0.0 {
-                        (a.vel_x, b.vel_x) = Self::bounce(a.vel_x, b.vel_x, a.mass, b.mass, e);
-                    }
-                } else {
-                    let dir = if a.y < b.y { -1.0 } else { 1.0 };
-                    a.y += dir * oy * (b.mass / total);
-                    b.y -= dir * oy * (a.mass / total);
-                    if (b.vel_y - a.vel_y) * dir > 0.0 {
-                        (a.vel_y, b.vel_y) = Self::bounce(a.vel_y, b.vel_y, a.mass, b.mass, e);
+        for r in 0..*GRID_HEIGHT as usize {
+            for c in 0..*GRID_WIDTH as usize {
+                for i in 0..particles[r][c].len() {
+                    let (left, right) = particles[r][c].split_at_mut(i + 1);
+                    let a = &mut left[i];
+
+                    for b in right.iter_mut() {
+                        let Some((ox, oy)) = Self::overlap(a, b) else {
+                            continue;
+                        };
+
+                        let e = a.bounciness.min(b.bounciness);
+                        let total = a.mass + b.mass;
+
+                        // Resolve along the axis with the smaller overlap (that's the side they hit on)
+                        if ox < oy {
+                            let dir: f64 = if a.x < b.x { -1.0 } else { 1.0 }; // which way `a` gets pushed
+                                                                               // Push them apart so they don't overlap next step (heavier one moves less)
+                            a.x += (dir * ox as f64 * (b.mass / total));
+                            b.x -= (dir * ox as f64 * (a.mass / total));
+                            // Only bounce if they're moving toward each other
+                            if (b.vel_x - a.vel_x) * dir > 0.0 {
+                                (a.vel_x, b.vel_x) =
+                                    Self::bounce(a.vel_x, b.vel_x, a.mass, b.mass, e);
+                            }
+                        } else {
+                            let dir = if a.y < b.y { -1.0 } else { 1.0 };
+                            a.y += (dir * oy as f64 * (b.mass / total));
+                            b.y -= (dir * oy as f64 * (a.mass / total));
+                            if (b.vel_y - a.vel_y) * dir > 0.0 {
+                                (a.vel_y, b.vel_y) =
+                                    Self::bounce(a.vel_y, b.vel_y, a.mass, b.mass, e);
+                            }
+                        }
                     }
                 }
             }
@@ -334,11 +404,17 @@ impl World {
     /// Draw the `World` state to the frame buffer.
     ///
     /// Assumes the default texture format: `wgpu::TextureFormat::Rgba8UnormSrgb`
-    fn draw(&self, frame: &mut [u8], particles: &[Particle]) {
+    fn draw(
+        &self,
+        frame: &mut [u8],
+        particles: &Vec<Vec<Vec<Particle>>>,
+        GRID_HEIGHT: &u64,
+        GRID_WIDTH: &u64,
+    ) {
         let bg = [0x44, 0x44, 0x44, 0xff];
 
-        let w = self.window_width as i16;
-        let h = self.window_height as i16;
+        let w = self.window_width as u64;
+        let h = self.window_height as u64;
 
         // Fill background once
         for pixel in frame.as_chunks_mut::<4>().0.iter_mut() {
@@ -346,19 +422,23 @@ impl World {
         }
 
         // Draw each particle's box (clamped to screen bounds)
-        for p in particles {
-            let fg = p.color;
-            // Round the f64 position to the pixel grid for drawing
-            let (px, py) = (p.x as i16, p.y as i16);
-            let x_start = px.max(0) as usize;
-            let x_end = (px + p.size).min(w).max(0) as usize;
-            let y_start = py.max(0) as usize;
-            let y_end = (py + p.size).min(h).max(0) as usize;
+        for r in 0..*GRID_HEIGHT as usize {
+            for c in 0..*GRID_WIDTH as usize {
+                for p in particles[r][c].iter() {
+                    let fg = p.color;
+                    // Round the f64 position to the pixel grid for drawing
+                    let (px, py) = (p.x as u64, p.y as u64);
+                    let x_start = px.max(0) as usize;
+                    let x_end = (px + p.size as u64).min(w).max(0) as usize;
+                    let y_start = py.max(0) as usize;
+                    let y_end = (py + p.size as u64).min(h).max(0) as usize;
 
-            for y in y_start..y_end {
-                for x in x_start..x_end {
-                    let idx = (y * self.window_width as usize + x) * 4;
-                    frame[idx..idx + 4].copy_from_slice(&fg);
+                    for y in y_start..y_end {
+                        for x in x_start..x_end {
+                            let idx = (y * self.window_width as usize + x) * 4;
+                            frame[idx..idx + 4].copy_from_slice(&fg);
+                        }
+                    }
                 }
             }
         }
