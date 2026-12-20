@@ -28,7 +28,7 @@ const PHYSICS_DT: Duration = Duration::from_micros(16_667);
 const MAX_FRAME_TIME: Duration = Duration::from_millis(250);
 /// Representation of the application state. In this example, a box will bounce around the screen.
 
-const NUM_PARTICLES: u64 = 10000;
+const NUM_PARTICLES: u64 = 100000;
 const PARTICLE_SIZE: i16 = 3;
 /// Grid cell size. Must be at least the largest interaction distance, which
 /// for box collisions is the largest particle size. Bigger = more checks.
@@ -52,7 +52,7 @@ fn main() -> Result<(), Error> {
             y: rng.random_range(0.0..=max_y),
             vel_x: rng.random_range(-150.0..=150.0),
             vel_y: rng.random_range(-150.0..=150.0),
-            bounciness: 0.50,
+            bounciness: 1.0,
             max_velocity: 1000.0,
             mass: 0.25,
             color: [0x44, 0x00, 0x00, 0xff],
