@@ -9,7 +9,7 @@ pub struct Particle {
 
     pub max_velocity: f64,
     pub mass: f64,
-    pub color: [u8; 4],
+    pub stress: f64,
 }
 
 impl Particle {
@@ -69,7 +69,6 @@ fn overlap(a: &mut Particle, b: &Particle) -> Option<(f64, f64)> {
     let ox = reach - (a_cx - b_cx).abs();
     let oy = reach - (a_cy - b_cy).abs();
     if ox > 0.0 && oy > 0.0 {
-
         Some((ox, oy))
     } else {
         None
@@ -91,6 +90,10 @@ pub fn collide(a: &mut Particle, b: &mut Particle) {
     let Some((ox, oy)) = overlap(a, b) else {
         return;
     };
+
+    let depth = ox.min(oy);
+    a.stress += depth / a.size as f64;
+    b.stress += depth / b.size as f64;
 
     let e = a.bounciness.max(b.bounciness);
     let total = a.mass + b.mass;

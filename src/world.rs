@@ -1,11 +1,17 @@
 use crate::particle::Particle;
-const WIDTH: u64 = 500;
+const WIDTH: u64 = 35;
 const HEIGHT: u64 = 1000;
 
 pub struct World {
     pub window_width: u64,
     pub window_height: u64,
     pub gravity: f64, // m/s^2
+}
+fn colorizer(stress: f64, size:i16) -> [u8; 4] {
+    if stress > size as f64 {
+        return [0x44, 0x22, 0x00, 0xff];
+    }
+    return [0x00, 0x00, 0x44, 0xff];
 }
 
 impl World {
@@ -14,18 +20,15 @@ impl World {
             window_width: WIDTH,
             window_height: HEIGHT,
             // gravity: 9.807,
-            gravity: 0.0,
+            gravity: 9.0,
         }
     }
+
     /// Draw the `World` state to the frame buffer.
     ///
     /// Assumes the default texture format: `wgpu::TextureFormat::Rgba8UnormSrgb`
-    pub fn draw(
-        &self,
-        frame: &mut [u8],
-        particles: &[Particle],
-    ) {
-        let bg = [0x44, 0x44, 0x44, 0xff];
+    pub fn draw(&self, frame: &mut [u8], particles: &[Particle]) {
+        let bg: [u8; 4] = [0x44, 0x44, 0x44, 0xff];
 
         let w = self.window_width as u64;
         let h = self.window_height as u64;
@@ -37,7 +40,6 @@ impl World {
 
         // Draw each particle's box (clamped to screen bounds)
         for p in particles.iter() {
-            let fg = p.color;
             // Round the f64 position to the pixel grid for drawing
             let (px, py) = (p.x as u64, p.y as u64);
             let x_start = px.max(0) as usize;
@@ -48,10 +50,9 @@ impl World {
             for y in y_start..y_end {
                 for x in x_start..x_end {
                     let idx = (y * self.window_width as usize + x) * 4;
-                    frame[idx..idx + 4].copy_from_slice(&fg);
+                    frame[idx..idx + 4].copy_from_slice(&colorizer(p.stress, p.size));
                 }
             }
         }
     }
 }
-

@@ -28,7 +28,7 @@ const PHYSICS_DT: Duration = Duration::from_micros(16_667);
 /// (e.g. dragging the window) from triggering hundreds of physics steps at once.
 const MAX_FRAME_TIME: Duration = Duration::from_millis(250);
 /// Representation of the application state. In this example, a box will bounce around the screen.
-const NUM_PARTICLES: u64 = 10000;
+const NUM_PARTICLES: u64 = 2000;
 const PARTICLE_SIZE: i16 = 5;
 /// Grid cell size. Must be at least the largest interaction distance, which
 /// for box collisions is the largest particle size. Bigger = more checks.
@@ -56,7 +56,7 @@ fn main() -> Result<(), Error> {
     for _ in 0..NUM_PARTICLES / 2 {
         let p = Particle {
             size,
-            x: rng.random_range(0.0..=max_x / 2.0),
+            x: rng.random_range(0.0..=max_x),
             y: rng.random_range(0.0..=max_y),
             vel_x: rng.random_range(-150.0..=150.0),
             vel_y: rng.random_range(-150.0..=150.0),
@@ -64,25 +64,8 @@ fn main() -> Result<(), Error> {
             // vel_y: 0.0,
             bounciness: 0.80,
             max_velocity: 1000.0,
-            mass: 100.0,
-            color: [0x44, 0x00, 0x00, 0xff],
-        };
-        particles.push(p);
-    }
-    // right side
-    for _ in 0..NUM_PARTICLES / 2 {
-        let p = Particle {
-            size,
-            x: rng.random_range(max_x / 2.0..=max_x),
-            y: rng.random_range(0.0..=max_y),
-            // vel_x: rng.random_range(-150.0..=150.0),
-            // vel_y: rng.random_range(-150.0..=150.0),
-            vel_x: 0.0,
-            vel_y: 0.0,
-            bounciness: 0.20,
-            max_velocity: 1000.0,
-            mass: 100.0,
-            color: [0x00, 0x00, 0x44, 0xff],
+            mass: 10000.0,
+            stress: 0.0,
         };
         particles.push(p);
     }
@@ -130,6 +113,8 @@ fn main() -> Result<(), Error> {
     let mut prev_mouse_x = 0.0;
     let mut prev_mouse_y = 0.0;
 
+    let mut stress: f64 = 0.0;
+
     #[allow(deprecated)]
     let res = event_loop.run(|event, elwt| {
         match event {
@@ -174,6 +159,12 @@ fn main() -> Result<(), Error> {
                         prev_mouse_y = mouse.y;
 
                         let start = Instant::now();
+                        for p in &mut particles {
+                            if p.stress > stress {
+                                stress = p.stress
+                            }
+                            p.stress *= 0.9;
+                        }
                         grid.rebuild(&mut particles);
                         grid.for_each_pair(|i, j| {
                             let (a, b) = pair_mut(&mut particles, i, j);
@@ -184,12 +175,10 @@ fn main() -> Result<(), Error> {
                         let start = Instant::now();
                         for p in &mut particles {
                             p.update(dt, world.gravity, world.window_width, world.window_height);
-
-                           
                         }
                         world_physics_time += start.elapsed();
 
-                         let start = Instant::now();
+                        let start = Instant::now();
                         for p in &mut particles {
                             collide(
                                 p,
@@ -201,12 +190,14 @@ fn main() -> Result<(), Error> {
                                     size: 50,
                                     bounciness: (1.0),
                                     max_velocity: (5000.0),
-                                    mass: (10000.0),
-                                    color: [0x44, 0x00, 0x00, 0xff],
+                                    mass: (100000.0),
+                                    stress: 0.0,
                                 },
                             );
                         }
                         mouse_physics_time += start.elapsed();
+
+                
 
                         accumulator -= PHYSICS_DT;
                     }
@@ -219,13 +210,13 @@ fn main() -> Result<(), Error> {
                     write!(
                         out,
                         "\r\x1b[Mouse: {} | World: {:.2}ms | P2P: {:.2}ms | \
-                        Draw: {:.2}ms | Mouse: {:?}",
+                        Draw: {:.2}ms | Stress: {}",
                         // physics_steps,
                         mouse_physics_time.as_secs_f64() * 1000.0,
                         world_physics_time.as_secs_f64() * 1000.0,
                         particle_physics_time.as_secs_f64() * 1000.0,
                         draw_duration.as_secs_f64() * 1000.0,
-                        (mouse.x, mouse.y)
+                        stress
                     )
                     .ok();
                     let _ = out.flush();
