@@ -1,4 +1,4 @@
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Copy)]
 pub struct Particle {
     pub x: f64,
     pub y: f64,
@@ -13,6 +13,12 @@ pub struct Particle {
 }
 
 impl Particle {
+    /// Center point of the particle's box (`x`/`y` are the top-left corner).
+    pub fn center(&self) -> (f64, f64) {
+        let half = self.size as f64 / 2.0;
+        (self.x + half, self.y + half)
+    }
+
     /// Move the particle one step and bounce it off the walls.
     pub fn update(&mut self, dt: f64, gravity: f64, window_width: u64, window_height: u64) {
         self.vel_y += gravity * dt;
@@ -54,10 +60,16 @@ impl Particle {
 }
 
 /// How far two boxes overlap on each axis, or None if they aren't touching.
-fn overlap(a: &Particle, b: &Particle) -> Option<(f64, f64)> {
-    let ox = (a.x + a.size as f64).min(b.x + b.size as f64) - a.x.max(b.x);
-    let oy = (a.y + a.size as f64).min(b.y + b.size as f64) - a.y.max(b.y);
+/// Measured from the centers, so for a small box inside a big one this is the
+/// distance to the big box's nearest edge (how far it must move to get out).
+fn overlap(a: &mut Particle, b: &Particle) -> Option<(f64, f64)> {
+    let (a_cx, a_cy) = a.center();
+    let (b_cx, b_cy) = b.center();
+    let reach = (a.size as f64 + b.size as f64) / 2.0; // half-size of a + half-size of b
+    let ox = reach - (a_cx - b_cx).abs();
+    let oy = reach - (a_cy - b_cy).abs();
     if ox > 0.0 && oy > 0.0 {
+
         Some((ox, oy))
     } else {
         None
@@ -80,13 +92,17 @@ pub fn collide(a: &mut Particle, b: &mut Particle) {
         return;
     };
 
-    let e = a.bounciness.min(b.bounciness);
+    let e = a.bounciness.max(b.bounciness);
     let total = a.mass + b.mass;
+
+    // Centers, so boxes of different sizes compare correctly
+    let (a_cx, a_cy) = a.center();
+    let (b_cx, b_cy) = b.center();
 
     // Resolve along the axis with the smaller overlap (that's the side they hit on)
     if ox < oy {
-        let dir = if a.x < b.x { -1.0 } else { 1.0 }; // which way `a` gets pushed
-                                                      // Push them apart so they don't overlap next step (heavier one moves less)
+        let dir = if a_cx < b_cx { -1.0 } else { 1.0 }; // which way `a` gets pushed
+                                                        // Push them apart so they don't overlap next step (heavier one moves less)
         a.x += dir * ox * (b.mass / total);
         b.x -= dir * ox * (a.mass / total);
         // Only bounce if they're moving toward each other
@@ -94,7 +110,7 @@ pub fn collide(a: &mut Particle, b: &mut Particle) {
             (a.vel_x, b.vel_x) = bounce(a.vel_x, b.vel_x, a.mass, b.mass, e);
         }
     } else {
-        let dir = if a.y < b.y { -1.0 } else { 1.0 };
+        let dir = if a_cy < b_cy { -1.0 } else { 1.0 };
         a.y += dir * oy * (b.mass / total);
         b.y -= dir * oy * (a.mass / total);
         if (b.vel_y - a.vel_y) * dir > 0.0 {

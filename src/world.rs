@@ -1,5 +1,5 @@
 use crate::particle::Particle;
-const WIDTH: u64 = 1500;
+const WIDTH: u64 = 500;
 const HEIGHT: u64 = 1000;
 
 pub struct World {

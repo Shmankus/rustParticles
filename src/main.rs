@@ -28,12 +28,18 @@ const PHYSICS_DT: Duration = Duration::from_micros(16_667);
 /// (e.g. dragging the window) from triggering hundreds of physics steps at once.
 const MAX_FRAME_TIME: Duration = Duration::from_millis(250);
 /// Representation of the application state. In this example, a box will bounce around the screen.
-
-const NUM_PARTICLES: u64 = 100000;
-const PARTICLE_SIZE: i16 = 3;
+const NUM_PARTICLES: u64 = 10000;
+const PARTICLE_SIZE: i16 = 5;
 /// Grid cell size. Must be at least the largest interaction distance, which
 /// for box collisions is the largest particle size. Bigger = more checks.
-const COLLISION_GRID_SIZE: f64 = PARTICLE_SIZE as f64 + 1.0;
+const COLLISION_GRID_SIZE: f64 = PARTICLE_SIZE as f64;
+
+struct Mouse {
+    x: f64,
+    y: f64,
+    x_vel: f64,
+    y_vel: f64,
+}
 
 fn main() -> Result<(), Error> {
     let mut rng = rand::rng();
@@ -46,24 +52,49 @@ fn main() -> Result<(), Error> {
     let size = PARTICLE_SIZE;
     let max_x = world.window_width.saturating_sub(1) as f64;
     let max_y = world.window_height.saturating_sub(1) as f64;
-    for _ in 0..NUM_PARTICLES {
+    //left side
+    for _ in 0..NUM_PARTICLES / 2 {
         let p = Particle {
             size,
-            x: rng.random_range(0.0..=max_x),
+            x: rng.random_range(0.0..=max_x / 2.0),
             y: rng.random_range(0.0..=max_y),
             vel_x: rng.random_range(-150.0..=150.0),
             vel_y: rng.random_range(-150.0..=150.0),
             // vel_x: 0.0,
             // vel_y: 0.0,
-            bounciness: 0.70,
+            bounciness: 0.80,
             max_velocity: 1000.0,
             mass: 100.0,
             color: [0x44, 0x00, 0x00, 0xff],
         };
         particles.push(p);
     }
+    // right side
+    for _ in 0..NUM_PARTICLES / 2 {
+        let p = Particle {
+            size,
+            x: rng.random_range(max_x / 2.0..=max_x),
+            y: rng.random_range(0.0..=max_y),
+            // vel_x: rng.random_range(-150.0..=150.0),
+            // vel_y: rng.random_range(-150.0..=150.0),
+            vel_x: 0.0,
+            vel_y: 0.0,
+            bounciness: 0.20,
+            max_velocity: 1000.0,
+            mass: 100.0,
+            color: [0x00, 0x00, 0x44, 0xff],
+        };
+        particles.push(p);
+    }
 
-    let mut mouse_pos = (0.0_f32, 0.0_f32);
+    println!("Particles Spawned: {}", particles.len());
+
+    let mut mouse = Mouse {
+        x: 0.0,
+        y: 0.0,
+        x_vel: 0.0,
+        y_vel: 0.0,
+    };
 
     env_logger::init();
     let event_loop = EventLoop::new().unwrap();
@@ -96,6 +127,8 @@ fn main() -> Result<(), Error> {
     // Fixed-timestep bookkeeping: real time that has passed but hasn't been simulated yet.
     let mut last_frame = Instant::now();
     let mut accumulator = Duration::ZERO;
+    let mut prev_mouse_x = 0.0;
+    let mut prev_mouse_y = 0.0;
 
     #[allow(deprecated)]
     let res = event_loop.run(|event, elwt| {
@@ -110,7 +143,8 @@ fn main() -> Result<(), Error> {
                 if input.process_window_event(&event) {
                     // Save current mouse x and y
                     if let Some((x, y)) = input.cursor() {
-                        mouse_pos = (x, y);
+                        mouse.x = x as f64;
+                        mouse.y = y as f64;
                     }
                     // Close events
                     if input.key_pressed(KeyCode::Escape) || input.close_requested() {
@@ -118,6 +152,7 @@ fn main() -> Result<(), Error> {
                         return;
                     }
                 }
+
                 // Draw the current frame
                 if event == WindowEvent::RedrawRequested {
                     // Add the real time since the last frame to the accumulator
@@ -127,23 +162,51 @@ fn main() -> Result<(), Error> {
 
                     let mut world_physics_time = Duration::ZERO;
                     let mut particle_physics_time = Duration::ZERO;
-                    let mut physics_steps = 0u32;
+                    let mut mouse_physics_time = Duration::ZERO;
+                    // let mut physics_steps = 0u32;
 
                     while accumulator >= PHYSICS_DT {
                         let dt = PHYSICS_DT.as_secs_f64();
-                        let start = Instant::now();
-                        for p in &mut particles {
-                            p.update(dt, world.gravity, world.window_width, world.window_height);
-                        }
-                        world_physics_time += start.elapsed();
+
+                        mouse.x_vel = (mouse.x - prev_mouse_x) / dt * 0.5;
+                        mouse.y_vel = (mouse.y - prev_mouse_y) / dt * 0.5;
+                        prev_mouse_x = mouse.x;
+                        prev_mouse_y = mouse.y;
 
                         let start = Instant::now();
-                        grid.rebuild(&particles);
+                        grid.rebuild(&mut particles);
                         grid.for_each_pair(|i, j| {
                             let (a, b) = pair_mut(&mut particles, i, j);
                             collide(a, b);
                         });
                         particle_physics_time += start.elapsed();
+
+                        let start = Instant::now();
+                        for p in &mut particles {
+                            p.update(dt, world.gravity, world.window_width, world.window_height);
+
+                           
+                        }
+                        world_physics_time += start.elapsed();
+
+                         let start = Instant::now();
+                        for p in &mut particles {
+                            collide(
+                                p,
+                                &mut Particle {
+                                    x: (mouse.x - 25.0),
+                                    y: (mouse.y - 25.0),
+                                    vel_x: (mouse.x_vel),
+                                    vel_y: (mouse.y_vel),
+                                    size: 50,
+                                    bounciness: (1.0),
+                                    max_velocity: (5000.0),
+                                    mass: (10000.0),
+                                    color: [0x44, 0x00, 0x00, 0xff],
+                                },
+                            );
+                        }
+                        mouse_physics_time += start.elapsed();
 
                         accumulator -= PHYSICS_DT;
                     }
@@ -155,13 +218,14 @@ fn main() -> Result<(), Error> {
                     let mut out = io::stdout().lock();
                     write!(
                         out,
-                        "\r\x1b[2KSteps: {} | World: {:.2}ms | P2P: {:.2}ms | \
+                        "\r\x1b[Mouse: {} | World: {:.2}ms | P2P: {:.2}ms | \
                         Draw: {:.2}ms | Mouse: {:?}",
-                        physics_steps,
+                        // physics_steps,
+                        mouse_physics_time.as_secs_f64() * 1000.0,
                         world_physics_time.as_secs_f64() * 1000.0,
                         particle_physics_time.as_secs_f64() * 1000.0,
                         draw_duration.as_secs_f64() * 1000.0,
-                        mouse_pos
+                        (mouse.x, mouse.y)
                     )
                     .ok();
                     let _ = out.flush();
