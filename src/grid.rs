@@ -1,4 +1,5 @@
 use crate::particle::Particle;
+use crate::obstacle::Obstacle;
 
 /// Particle indices bucketed by cell, built with a counting sort into buffers
 /// that are reused every step. The particles in cell `k` are

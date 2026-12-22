@@ -1,6 +1,7 @@
+use crate::obstacle::Obstacle;
 use crate::particle::Particle;
-const WIDTH: u64 = 35;
-const HEIGHT: u64 = 1000;
+const WIDTH: u64 = 500;
+const HEIGHT: u64 = 500;
 
 pub struct World {
     pub window_width: u64,
@@ -44,7 +45,7 @@ impl World {
         &self,
         frame: &mut [u8],
         particles: &[Particle],
-        mouse_particle: Particle,
+        obstacles: &[Obstacle],
         max_stress: &f64,
     ) {
         let bg: [u8; 4] = [0x44, 0x44, 0x44, 0xff];
@@ -77,17 +78,20 @@ impl World {
                 }
             }
         }
+        // Draw each obstacle's box (clamped to screen bounds)
+        for o in obstacles.iter() {
+            // Round the f64 position to the pixel grid for drawing
+            let (px, py) = (o.x as u64, o.y as u64);
+            let x_start = px.max(0) as usize;
+            let x_end = (px + o.width as u64).min(w).max(0) as usize;
+            let y_start = py.max(0) as usize;
+            let y_end = (py + o.height as u64).min(h).max(0) as usize;
 
-        let (px, py) = (mouse_particle.x as u64, mouse_particle.y as u64);
-        let x_start = px.max(0) as usize;
-        let x_end = (px + mouse_particle.size as u64).min(w).max(0) as usize;
-        let y_start = py.max(0) as usize;
-        let y_end = (py + mouse_particle.size as u64).min(h).max(0) as usize;
-
-        for y in y_start..y_end {
-            for x in x_start..x_end {
-                let idx = (y * self.window_width as usize + x) * 4;
-                frame[idx..idx + 4].copy_from_slice(&[0x00, 0xff, 0x00, 0xff]);
+            for y in y_start..y_end {
+                for x in x_start..x_end {
+                    let idx = (y * self.window_width as usize + x) * 4;
+                    frame[idx..idx + 4].copy_from_slice(&[0x00, 0x88, 0x00, 0xff]);
+                }
             }
         }
     }

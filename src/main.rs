@@ -9,6 +9,7 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::dpi::LogicalSize;
+use winit::event::MouseButton;
 use winit::event::{Event, WindowEvent};
 use winit::event_loop::EventLoop;
 use winit::keyboard::KeyCode;
@@ -19,6 +20,9 @@ mod grid;
 use grid::Grid;
 mod particle;
 use particle::{collide, pair_mut, Particle};
+mod obstacle;
+use obstacle::Obstacle;
+
 mod world;
 use world::World;
 
@@ -39,13 +43,15 @@ struct Mouse {
     y: f64,
     x_vel: f64,
     y_vel: f64,
+    left_mouse_down: bool,
+    left_mouse_pressed: bool,
 }
 
 fn main() -> Result<(), Error> {
     let mut rng = rand::rng();
 
     let world = World::new();
-    let mut grid = Grid::new(COLLISION_GRID_SIZE, world.window_width, world.window_height);
+    let mut p2p_grid = Grid::new(COLLISION_GRID_SIZE, world.window_width, world.window_height);
 
     // spawning random particles
     let mut particles: Vec<Particle> = Vec::with_capacity(NUM_PARTICLES as usize);
@@ -69,14 +75,27 @@ fn main() -> Result<(), Error> {
         };
         particles.push(p);
     }
-
     println!("Particles Spawned: {}", particles.len());
+
+    let mut obstacles: Vec<Obstacle> = Vec::new();
+    obstacles.push(Obstacle {
+        x: world.window_width as f64 / 2.0,
+        y: world.window_height as f64 / 2.0,
+        width: 100,
+        height: 100,
+        bounciness: 1.0,
+        mass: 10000.0,
+    });
+
+    println!("Obstacles Spawned: {}", obstacles.len());
 
     let mut mouse = Mouse {
         x: 0.0,
         y: 0.0,
         x_vel: 0.0,
         y_vel: 0.0,
+        left_mouse_down: false,
+        left_mouse_pressed: false,
     };
 
     env_logger::init();
@@ -112,8 +131,9 @@ fn main() -> Result<(), Error> {
     let mut accumulator = Duration::ZERO;
     let mut prev_mouse_x = 0.0;
     let mut prev_mouse_y = 0.0;
-
     let mut max_stress: f64 = 0.0;
+
+    let mut drag_offset: Option<(f64, f64)> = None;
 
     #[allow(deprecated)]
     let res = event_loop.run(|event, elwt| {
@@ -131,7 +151,11 @@ fn main() -> Result<(), Error> {
                         mouse.x = x as f64;
                         mouse.y = y as f64;
                     }
-                    // Close events
+                    // left mouse button down
+                    mouse.left_mouse_down = input.mouse_held(MouseButton::Left);
+                    // left mouse button pressed
+                    mouse.left_mouse_pressed = input.mouse_pressed(MouseButton::Left);
+                    // closes app
                     if input.key_pressed(KeyCode::Escape) || input.close_requested() {
                         elwt.exit();
                         return;
@@ -147,9 +171,27 @@ fn main() -> Result<(), Error> {
 
                     let mut world_physics_time = Duration::ZERO;
                     let mut particle_physics_time = Duration::ZERO;
-                    let mut mouse_physics_time = Duration::ZERO;
+                    let mut obstacle_physics_time = Duration::ZERO;
                     let mut draw_duration = Duration::ZERO;
                     // let mut physics_steps = 0u32;
+
+                    for o in &mut obstacles {
+                        let mouse_x_in = mouse.x >= o.x && mouse.x <= o.x + o.width as f64;
+                        let mouse_y_in = mouse.y >= o.y && mouse.y <= o.y + o.height as f64;
+
+                        if mouse.left_mouse_pressed && mouse_x_in && mouse_y_in {
+                            drag_offset = Some((mouse.x - o.x, mouse.y - o.y));
+                        }
+
+                        if !mouse.left_mouse_down {
+                            drag_offset = None;
+                        }
+
+                        if let Some((offset_x, offset_y)) = drag_offset {
+                            o.x = mouse.x - offset_x;
+                            o.y = mouse.y - offset_y;
+                        }
+                    }
 
                     while accumulator >= PHYSICS_DT {
                         let dt = PHYSICS_DT.as_secs_f64();
@@ -166,8 +208,8 @@ fn main() -> Result<(), Error> {
                             }
                             p.stress *= 0.9;
                         }
-                        grid.rebuild(&mut particles);
-                        grid.for_each_pair(|i, j| {
+                        p2p_grid.rebuild(&mut particles);
+                        p2p_grid.for_each_pair(|i, j| {
                             let (a, b) = pair_mut(&mut particles, i, j);
                             collide(a, b);
                         });
@@ -179,54 +221,21 @@ fn main() -> Result<(), Error> {
                         }
                         world_physics_time += start.elapsed();
 
-                        let start = Instant::now();
-                        for p in &mut particles {
-                            collide(
-                                p,
-                                &mut Particle {
-                                    x: (mouse.x - 50.0),
-                                    y: (mouse.y - 50.0),
-                                    vel_x: (mouse.x_vel),
-                                    vel_y: (mouse.y_vel),
-                                    size: 100,
-                                    bounciness: (1.0),
-                                    max_velocity: (5000.0),
-                                    mass: (100000.0),
-                                    stress: 0.0,
-                                },
-                            );
-                        }
-                        mouse_physics_time += start.elapsed();
-
                         accumulator -= PHYSICS_DT;
                     }
 
                     let start = Instant::now();
-                    world.draw(
-                        pixels.frame_mut(),
-                        &particles,
-                        Particle {
-                            x: (mouse.x - 50.0),
-                            y: (mouse.y - 50.0),
-                            vel_x: (mouse.x_vel),
-                            vel_y: (mouse.y_vel),
-                            size: 100,
-                            bounciness: (1.0),
-                            max_velocity: (5000.0),
-                            mass: (100000.0),
-                            stress: 0.0,
-                        },
-                        &max_stress,
-                    );
+                    world.draw(pixels.frame_mut(), &particles, &obstacles, &max_stress);
                     draw_duration += start.elapsed();
 
                     let mut out = io::stdout().lock();
                     write!(
                         out,
-                        "\r\x1b[Mouse: {} | World: {:.2}ms | P2P: {:.2}ms | \
+                        "\r\x1b[Object: {:.2} Mouse_Held: {:.5} | World: {:.2}ms | P2P: {:.2}ms | \
                         Draw: {:.2}ms | Stress: {}",
                         // physics_steps,
-                        mouse_physics_time.as_secs_f64() * 1000.0,
+                        obstacle_physics_time.as_secs_f64() * 1000.0,
+                        mouse.left_mouse_down,
                         world_physics_time.as_secs_f64() * 1000.0,
                         particle_physics_time.as_secs_f64() * 1000.0,
                         draw_duration.as_secs_f64() * 1000.0,
