@@ -28,8 +28,8 @@ const PHYSICS_DT: Duration = Duration::from_micros(16_667);
 /// (e.g. dragging the window) from triggering hundreds of physics steps at once.
 const MAX_FRAME_TIME: Duration = Duration::from_millis(250);
 /// Representation of the application state. In this example, a box will bounce around the screen.
-const NUM_PARTICLES: u64 = 2000;
-const PARTICLE_SIZE: i16 = 5;
+const NUM_PARTICLES: u64 = 20000;
+const PARTICLE_SIZE: i16 = 3;
 /// Grid cell size. Must be at least the largest interaction distance, which
 /// for box collisions is the largest particle size. Bigger = more checks.
 const COLLISION_GRID_SIZE: f64 = PARTICLE_SIZE as f64;
@@ -62,8 +62,8 @@ fn main() -> Result<(), Error> {
             vel_y: rng.random_range(-150.0..=150.0),
             // vel_x: 0.0,
             // vel_y: 0.0,
-            bounciness: 0.80,
-            max_velocity: 1000.0,
+            bounciness: 1.0,
+            max_velocity: 10000.0,
             mass: 10000.0,
             stress: 0.0,
         };
@@ -113,7 +113,7 @@ fn main() -> Result<(), Error> {
     let mut prev_mouse_x = 0.0;
     let mut prev_mouse_y = 0.0;
 
-    let mut stress: f64 = 0.0;
+    let mut max_stress: f64 = 0.0;
 
     #[allow(deprecated)]
     let res = event_loop.run(|event, elwt| {
@@ -148,6 +148,7 @@ fn main() -> Result<(), Error> {
                     let mut world_physics_time = Duration::ZERO;
                     let mut particle_physics_time = Duration::ZERO;
                     let mut mouse_physics_time = Duration::ZERO;
+                    let mut draw_duration = Duration::ZERO;
                     // let mut physics_steps = 0u32;
 
                     while accumulator >= PHYSICS_DT {
@@ -160,8 +161,8 @@ fn main() -> Result<(), Error> {
 
                         let start = Instant::now();
                         for p in &mut particles {
-                            if p.stress > stress {
-                                stress = p.stress
+                            if p.stress > max_stress {
+                                max_stress = p.stress
                             }
                             p.stress *= 0.9;
                         }
@@ -183,11 +184,11 @@ fn main() -> Result<(), Error> {
                             collide(
                                 p,
                                 &mut Particle {
-                                    x: (mouse.x - 25.0),
-                                    y: (mouse.y - 25.0),
+                                    x: (mouse.x - 50.0),
+                                    y: (mouse.y - 50.0),
                                     vel_x: (mouse.x_vel),
                                     vel_y: (mouse.y_vel),
-                                    size: 50,
+                                    size: 100,
                                     bounciness: (1.0),
                                     max_velocity: (5000.0),
                                     mass: (100000.0),
@@ -197,14 +198,27 @@ fn main() -> Result<(), Error> {
                         }
                         mouse_physics_time += start.elapsed();
 
-                
-
                         accumulator -= PHYSICS_DT;
                     }
 
-                    let start_draw_time = Instant::now();
-                    world.draw(pixels.frame_mut(), &particles);
-                    let draw_duration = start_draw_time.elapsed();
+                    let start = Instant::now();
+                    world.draw(
+                        pixels.frame_mut(),
+                        &particles,
+                        Particle {
+                            x: (mouse.x - 50.0),
+                            y: (mouse.y - 50.0),
+                            vel_x: (mouse.x_vel),
+                            vel_y: (mouse.y_vel),
+                            size: 100,
+                            bounciness: (1.0),
+                            max_velocity: (5000.0),
+                            mass: (100000.0),
+                            stress: 0.0,
+                        },
+                        &max_stress,
+                    );
+                    draw_duration += start.elapsed();
 
                     let mut out = io::stdout().lock();
                     write!(
@@ -216,7 +230,7 @@ fn main() -> Result<(), Error> {
                         world_physics_time.as_secs_f64() * 1000.0,
                         particle_physics_time.as_secs_f64() * 1000.0,
                         draw_duration.as_secs_f64() * 1000.0,
-                        stress
+                        max_stress
                     )
                     .ok();
                     let _ = out.flush();

@@ -7,11 +7,24 @@ pub struct World {
     pub window_height: u64,
     pub gravity: f64, // m/s^2
 }
-fn colorizer(stress: f64, size:i16) -> [u8; 4] {
-    if stress > size as f64 {
-        return [0x44, 0x22, 0x00, 0xff];
-    }
-    return [0x00, 0x00, 0x44, 0xff];
+
+fn map_color(stress: f64, cold: [u8; 4], hot: [u8; 4]) -> [u8; 4] {
+    let r1 = cold[0] as f32;
+    let g1 = cold[1] as f32;
+    let b1 = cold[2] as f32;
+    let a1 = cold[3] as f32;
+
+    let r2 = hot[0] as f32;
+    let g2 = hot[1] as f32;
+    let b2 = hot[2] as f32;
+    let a2 = hot[3] as f32;
+
+    let r = (r1 + (r2 - r1) * stress as f32).round() as u8;
+    let g = (g1 + (g2 - g1) * stress as f32).round() as u8;
+    let b = (b1 + (b2 - b1) * stress as f32).round() as u8;
+    let a = (a1 + (a2 - a1) * stress as f32).round() as u8;
+
+    return [r, g, b, a];
 }
 
 impl World {
@@ -20,14 +33,20 @@ impl World {
             window_width: WIDTH,
             window_height: HEIGHT,
             // gravity: 9.807,
-            gravity: 9.0,
+            gravity: 0.0,
         }
     }
 
     /// Draw the `World` state to the frame buffer.
     ///
     /// Assumes the default texture format: `wgpu::TextureFormat::Rgba8UnormSrgb`
-    pub fn draw(&self, frame: &mut [u8], particles: &[Particle]) {
+    pub fn draw(
+        &self,
+        frame: &mut [u8],
+        particles: &[Particle],
+        mouse_particle: Particle,
+        max_stress: &f64,
+    ) {
         let bg: [u8; 4] = [0x44, 0x44, 0x44, 0xff];
 
         let w = self.window_width as u64;
@@ -50,8 +69,25 @@ impl World {
             for y in y_start..y_end {
                 for x in x_start..x_end {
                     let idx = (y * self.window_width as usize + x) * 4;
-                    frame[idx..idx + 4].copy_from_slice(&colorizer(p.stress, p.size));
+                    frame[idx..idx + 4].copy_from_slice(&map_color(
+                        (p.stress / 100.0).clamp(0.0, 1.0),
+                        [0x00, 0x00, 0xff, 0xff],
+                        [0xff, 0x55, 0x00, 0xff],
+                    ));
                 }
+            }
+        }
+
+        let (px, py) = (mouse_particle.x as u64, mouse_particle.y as u64);
+        let x_start = px.max(0) as usize;
+        let x_end = (px + mouse_particle.size as u64).min(w).max(0) as usize;
+        let y_start = py.max(0) as usize;
+        let y_end = (py + mouse_particle.size as u64).min(h).max(0) as usize;
+
+        for y in y_start..y_end {
+            for x in x_start..x_end {
+                let idx = (y * self.window_width as usize + x) * 4;
+                frame[idx..idx + 4].copy_from_slice(&[0x00, 0xff, 0x00, 0xff]);
             }
         }
     }
